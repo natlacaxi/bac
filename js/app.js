@@ -1,14 +1,15 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth,signInAnonymously,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,updateProfile} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getDatabase,ref,get,set,update,onValue,onDisconnect} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 import config from './config.js';
 import {score} from './scoring.js';
+import {REGLES,COOKIES} from './regles.js';
 
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const CATS=['Prénom','Ville','Pays','Animal','Métier','Objet','Fruit ou légume','Marque','Personnalité','Film ou série'];
 const AV=['🦊','🐼','🐙','🦁','🐸','🦉','🐳','🐝'];
-let db,uid,code,meta,players={},answers={},votes={},offset=0,roundSubs=[],built='',phase='',stopSeen=0;
+let auth,chatOff,db,uid,code,meta,players={},answers={},votes={},offset=0,roundSubs=[],built='',phase='',stopSeen=0;
 const R=p=>ref(db,`rooms/${code}/${p}`), room=()=>ref(db,'rooms/'+code);
 const now=()=>Date.now()+offset, isHost=()=>meta?.host===uid;
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
@@ -19,19 +20,40 @@ const beep=(f=660,d=.12)=>{if(!sound)return;try{actx??=new AudioContext();actx.r
 const leave=async()=>{try{if(code)await set(R(`players/${uid}/online`),false)}catch{}location.href=location.pathname};
 const list=()=>Object.entries(players).sort((a,b)=>(b[1].score||0)-(a[1].score||0));
 
+const setBg=v=>{const n=parseInt(v.slice(1),16),light=((n>>16)*299+((n>>8)&255)*587+(n&255)*114)/1000>140,st=document.documentElement.style;
+  st.setProperty('--bg',v);st.setProperty('--tx',light?'#111':'#f5f5f7');st.setProperty('--card',light?'#ffffffcc':'#ffffff14');st.setProperty('--in',light?'#00000012':'#ffffff1f');st.colorScheme=light?'light':'dark';store('bg',v)};
+$('#bg').value=store('bg')||'#020418';setBg($('#bg').value);
+$('#bg').oninput=e=>setBg(e.target.value);
 const setAccent=v=>{document.documentElement.style.setProperty('--a',v);store('accent',v)};
 $('#accent').value=store('accent')||'#0a84ff';setAccent($('#accent').value);
 $('#accent').oninput=e=>setAccent(e.target.value);
 
 function home(){
-  app.innerHTML=`<div class="card"><h1>Une lettre, dix idées.</h1>
-  <input id="name" type="text" maxlength="16" placeholder="Pseudonyme" value="${esc(store('name'))}">
+  const u=auth.currentUser, guest=u.isAnonymous;
+  app.innerHTML=`<div class="card hero"><img src="icons/192.png" alt="Logo" width="96" height="96"><h1>Petit Bac</h1>
+  <input id="name" type="text" maxlength="16" placeholder="Pseudonyme" value="${esc(store('name')||u.displayName)}">
   <div class="row"><select id="av">${AV.map(a=>`<option>${a}</option>`).join('')}</select></div>
-  <div class="row"><button class="p" id="create">Créer une partie</button></div>
-  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Code de salle" value="${esc(location.hash.slice(1))}"><button id="join">Rejoindre</button></div></div>
-  <details class="card"><summary>Comment jouer ?</summary><p>À 2 joueurs ou plus. Trouvez pour chaque catégorie un mot qui commence par la lettre tirée. Le premier qui appuie sur STOP arrête la manche. Une réponse unique rapporte plus qu’une réponse partagée. Contestez les réponses douteuses : la majorité des autres joueurs l’emporte.</p></details>`;
+  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Code de salle" value="${esc(location.hash.slice(1))}"></div>
+  <div class="row"><button class="p" id="join">Rejoindre une salle</button><button class="p" id="create">Créer une salle</button></div></div>
+  <div class="card"><h2>Mon compte</h2>${guest?`<input id="mail" type="email" placeholder="E-mail" autocomplete="email"><div class="row"><input id="pw" type="password" placeholder="Mot de passe (6 caractères min.)"></div>
+  <div class="row"><button id="login">Connexion</button><button id="signup">Créer un compte</button></div>`:`<p>Connecté : ${esc(u.email)}</p><button id="logout">Se déconnecter</button>`}</div>
+  <details class="card" open><summary>Comment ça marche</summary>${REGLES}</details>
+  <details class="card"><summary>Cookies et données</summary>${COOKIES}</details>
+  <p class="foot"><button id="adm">Administration</button></p>`;
   $('#create').onclick=()=>enter(true).catch(fail);
   $('#join').onclick=()=>enter(false).catch(fail);
+  $('#adm').onclick=()=>admin();
+  const account=async fn=>{try{await fn(auth,$('#mail').value.trim(),$('#pw').value);const n=$('#name').value.trim();if(n)await updateProfile(auth.currentUser,{displayName:n});uid=auth.currentUser.uid;home()}catch(e){toast('Compte : '+e.code)}};
+  if(guest){$('#login').onclick=()=>account(signInWithEmailAndPassword);$('#signup').onclick=()=>account(createUserWithEmailAndPassword)}
+  else $('#logout').onclick=async()=>{await signOut(auth);uid=(await signInAnonymously(auth)).user.uid;home()};
+}
+async function admin(){
+  let ok=false;try{ok=(await get(ref(db,'admins/'+uid))).val()===true}catch{}
+  if(!ok){app.innerHTML=`<div class="card"><h2>Accès réservé</h2><p>Connectez-vous avec le compte administrateur. Identifiant de ce compte :</p><code>${esc(uid)}</code><p><button id="back">Retour</button></p></div>`;$('#back').onclick=home;return}
+  const all=(await get(ref(db,'rooms'))).val()||{};
+  app.innerHTML=`<div class="card"><h2>Salles (${Object.keys(all).length})</h2>${Object.entries(all).map(([c,v])=>`<div class="line"><span>${esc(c)} · ${Object.keys(v.players||{}).length} joueur(s) · ${esc(v.meta?.state)}</span><button data-del="${esc(c)}">Supprimer</button></div>`).join('')}<button id="back">Retour</button></div>`;
+  $('#back').onclick=home;
+  app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>set(ref(db,'rooms/'+b.dataset.del),null).then(admin).catch(fail));
 }
 async function enter(create){
   const name=$('#name').value.trim(), avatar=$('#av').value;
@@ -40,7 +62,7 @@ async function enter(create){
   if(create){
     const abc='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     do{code=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>abc[n%abc.length]).join('')}while((await get(R('meta'))).exists());
-    await set(R('meta'),{host:uid,state:'lobby',round:0,created:now()});
+    await set(R('meta'),{host:uid,state:'lobby',round:0,chat:true,created:now()});
   }else{
     code=$('#code').value.trim().toUpperCase();
     if(!/^[A-Z0-9]{6}$/.test(code)) throw Error('le code contient 6 caractères.');
@@ -51,6 +73,10 @@ async function enter(create){
   const old=(await get(R('players/'+uid))).val();
   await update(R('players/'+uid),{name,avatar,online:true,...(old?{}:{ready:false,progress:0})});
   location.hash=code;
+  $('#chat').hidden=false;
+  onValue(R('chat'),s=>{const l=$('#msgs');l.innerHTML=Object.values(s.val()||{}).slice(-50).map(m=>`<p><b>${esc(m.name)}</b> ${esc(m.text)}</p>`).join('');l.scrollTop=l.scrollHeight},()=>{});
+  $('#send').onclick=()=>{const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';set(R(`chat/${now()}_${uid.slice(0,6)}`),{uid,name,text:t}).catch(fail)};
+  $('#msg').onkeydown=e=>{if(e.key==='Enter')$('#send').click()};
   onValue(R('players'),s=>{players=s.val()||{};render()});
   onValue(R('meta'),s=>{meta=s.val();sync()});
   onValue(ref(db,'.info/connected'),s=>{if(s.val()){onDisconnect(R(`players/${uid}/online`)).set(false);set(R(`players/${uid}/online`),true)}});
@@ -70,6 +96,7 @@ function sync(){
 }
 function render(){
   if(!meta) return;
+  $('#chat').hidden=meta.chat===false;
   if(meta.state==='lobby') return lobby();
   if(meta.state==='play') return play();
   if(meta.state==='review') return review();
@@ -90,15 +117,16 @@ function lobby(){
     <input id="extra" type="text" maxlength="80" placeholder="Catégories en plus, séparées par des virgules">
     <label>Secondes par manche<select id="dur"><option>60</option><option selected>120</option><option>180</option></select></label>
     <label>Manches<select id="nb"><option>3</option><option selected>5</option><option>8</option></select></label>
-    <label>Points, réponse unique<select id="u"><option>20</option><option>15</option></select></label>
-    <label>Points, réponse partagée<select id="s"><option>10</option><option>5</option></select></label>
+    <input id="letters" type="text" maxlength="26" value="ABCDEFGHIJLMNOPRSTV" aria-label="Lettres possibles">
+    <label class="line">Chat activé<input type="checkbox" id="chaton" checked></label>
     <div class="row"><button class="p" id="start">Lancer la partie</button></div></div></div>`;
     $('#ready').onclick=()=>set(R(`players/${uid}/ready`),!players[uid]?.ready).catch(fail);
     $('#copy').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'Petit Bac',text:'Rejoins ma salle '+code,url:location.href});else{await navigator.clipboard.writeText(location.href);toast('Lien copié')}}catch(e){if(e.name!=='AbortError')toast('Code de la salle : '+code)}};
+    $('#chaton').onchange=e=>set(R('meta/chat'),e.target.checked).catch(fail);
     $('#start').onclick=()=>{
-      const cats=[...app.querySelectorAll('input:checked')].map(i=>i.value).concat($('#extra').value.split(',').map(x=>x.trim().slice(0,30)).filter(Boolean)).slice(0,14);
+      const cats=[...app.querySelectorAll('#opts input[value]:checked')].map(i=>i.value).concat($('#extra').value.split(',').map(x=>x.trim().slice(0,30)).filter(Boolean)).slice(0,14);
       if(!cats.length) return alert('Cochez au moins une catégorie.');
-      nextRound({...meta,cats,duration:+$('#dur').value,rounds:+$('#nb').value,uniq:+$('#u').value,shared:+$('#s').value,round:0,used:''});
+      nextRound({...meta,cats,duration:+$('#dur').value,rounds:+$('#nb').value,uniq:2,shared:1,letters:$('#letters').value.toUpperCase().replace(/[^A-Z]/g,'')||'ABCDEFGHIJLMNOPRSTV',round:0,used:''});
     };
   }
   const on=Object.values(players).filter(p=>p.online);
@@ -107,7 +135,8 @@ function lobby(){
   $('#start').disabled=on.length<2||on.some(p=>!p.ready);
 }
 function nextRound(cfg){
-  const free=[...'ABCDEFGHIJLMNOPRSTV'].filter(l=>!(cfg.used||'').includes(l));
+  let free=[...cfg.letters].filter(l=>!(cfg.used||'').includes(l));
+  if(!free.length) free=[...cfg.letters];
   const letter=free[Math.floor(Math.random()*free.length)];
   update(room(),{meta:{...cfg,state:'play',round:cfg.round+1,letter,used:(cfg.used||'')+letter,endsAt:now()+cfg.duration*1000,stoppedBy:null}}).catch(fail);
 }
@@ -128,7 +157,11 @@ function play(){
         set(R(`players/${uid}/progress`),inputs.filter(x=>x.value.trim()).length);
       };
     });
-    $('#stop').onclick=()=>set(R('meta/stoppedBy'),uid).catch(()=>{});
+    $('#stop').onclick=()=>{
+      const empty=inputs.find(x=>!x.value.trim());
+      if(empty){toast('Non ! Remplis toutes les cases.');beep(200,.3);empty.focus();return}
+      set(R('meta/stoppedBy'),uid).catch(()=>{});
+    };
   }
   $('#prog').innerHTML=Object.values(players).map(p=>`<div class="line"><span>${esc(p.avatar)} ${esc(p.name)}</span><span>${p.progress||0}/${meta.cats.length}</span></div>`).join('');
   if(meta.stoppedBy){app.querySelectorAll('[data-i]').forEach(i=>i.disabled=true);$('#stop').disabled=true;$('#stop').textContent=`STOP par ${players[meta.stoppedBy]?.name||'un joueur'}`}
@@ -170,6 +203,10 @@ try{
   db=getDatabase(initializeApp(config));
   onValue(ref(db,'.info/connected'),s=>$('#net').textContent=s.val()?'En ligne':'Hors ligne');
   onValue(ref(db,'.info/serverTimeOffset'),s=>offset=s.val()||0);
-  uid=(await signInAnonymously(getAuth())).user.uid;
+  auth=getAuth();await auth.authStateReady();
+  uid=(auth.currentUser||(await signInAnonymously(auth)).user).uid;
   home();
+  if(!store('ck')){$('#ck').hidden=false;$('#ckok').onclick=()=>{store('ck','1');$('#ck').hidden=true}}
 }catch(e){app.textContent='Vérifiez js/config.js : '+e.message}
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

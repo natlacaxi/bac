@@ -65,7 +65,21 @@
        }
       }
      }
+    },
+    ".write": "root.child('admins/'+auth.uid).val() === true && !newData.exists()",
+    "chat": {
+     ".read": "root.child('rooms/'+$room+'/players/'+auth.uid).exists()",
+     "$id": {
+      ".write": "root.child('rooms/'+$room+'/players/'+auth.uid).exists() && !data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms/'+$room+'/meta/chat').val() !== false",
+      ".validate": "newData.hasChildren(['uid','name','text']) && newData.child('name').val().length <= 16 && newData.child('text').val().length <= 200"
+     }
     }
+   },
+   ".read": "root.child('admins/'+auth.uid).val() === true"
+  },
+  "admins": {
+   "$uid": {
+    ".read": "auth.uid === $uid"
    }
   }
  }

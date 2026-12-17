@@ -1,8 +1,7 @@
-# Petit Bac Online
+# Petit Bac
+1. Envoyer tout le contenu à la racine du dépôt GitHub.
+2. Firebase > Authentication : activer « Anonyme » et « Adresse e-mail/Mot de passe ».
+3. Realtime Database > Règles : coller database.rules.json, Publier.
+4. Admin : sur le site, créer un compte, cliquer « Administration », copier l’identifiant. Dans Realtime Database > Données, ajouter admins > (identifiant) = true (booléen).
 
-## Mise en ligne (GitHub Pages)
-Envoyez tout le contenu de ce dossier à la racine du dépôt (index.html doit être à la racine).
-
-## Firebase (projet baccalaureat-8b038)
-1. Authentication > Méthode de connexion : activer « Anonyme ».
-2. Realtime Database > Règles : coller database.rules.json puis Publier.
+Règles du jeu : js/regles.js
