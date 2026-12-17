@@ -1,1 +1,1 @@
-{"hosting":{"public":"public"},"database":{"rules":"database.rules.json"}}
+{"hosting":{"public":".","ignore":["firebase.json","database.rules.json","README.md","**/.*"]},"database":{"rules":"database.rules.json"}}

@@ -12,7 +12,11 @@ let db,uid,code,meta,players={},answers={},votes={},offset=0,roundSubs=[],built=
 const R=p=>ref(db,`rooms/${code}/${p}`), room=()=>ref(db,'rooms/'+code);
 const now=()=>Date.now()+offset, isHost=()=>meta?.host===uid;
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
-const fail=e=>alert('Action impossible : '+e.message);
+const toast=m=>{const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3000)};
+const fail=e=>toast('Action impossible : '+e.message);
+let actx,sound=true,lastTick=0;
+const beep=(f=660,d=.12)=>{if(!sound)return;try{actx??=new AudioContext();actx.resume();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch{}};
+const leave=async()=>{try{if(code)await set(R(`players/${uid}/online`),false)}catch{}location.href=location.pathname};
 const list=()=>Object.entries(players).sort((a,b)=>(b[1].score||0)-(a[1].score||0));
 
 const setAccent=v=>{document.documentElement.style.setProperty('--a',v);store('accent',v)};
@@ -24,7 +28,8 @@ function home(){
   <input id="name" type="text" maxlength="16" placeholder="Pseudonyme" value="${esc(store('name'))}">
   <div class="row"><select id="av">${AV.map(a=>`<option>${a}</option>`).join('')}</select></div>
   <div class="row"><button class="p" id="create">Créer une partie</button></div>
-  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Code de salle" value="${esc(location.hash.slice(1))}"><button id="join">Rejoindre</button></div></div>`;
+  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Code de salle" value="${esc(location.hash.slice(1))}"><button id="join">Rejoindre</button></div></div>
+  <details class="card"><summary>Comment jouer ?</summary><p>À 2 joueurs ou plus. Trouvez pour chaque catégorie un mot qui commence par la lettre tirée. Le premier qui appuie sur STOP arrête la manche. Une réponse unique rapporte plus qu’une réponse partagée. Contestez les réponses douteuses : la majorité des autres joueurs l’emporte.</p></details>`;
   $('#create').onclick=()=>enter(true).catch(fail);
   $('#join').onclick=()=>enter(false).catch(fail);
 }
@@ -80,17 +85,18 @@ function render(){
 function lobby(){
   if(!$('#lobby')){
     app.innerHTML=`<div id="lobby"><div class="card"><h2>Salle ${esc(code)}</h2><div id="who"></div>
-    <div class="row"><button id="ready">Je suis prêt</button><button id="copy">Copier le lien</button></div></div>
+    <div class="row"><button id="ready">Je suis prêt</button><button id="copy">Inviter des amis</button></div></div>
     <div class="card" id="opts"><h2>Réglages</h2>${CATS.map(c=>`<label class="line">${c}<input type="checkbox" value="${c}" checked></label>`).join('')}
+    <input id="extra" type="text" maxlength="80" placeholder="Catégories en plus, séparées par des virgules">
     <label>Secondes par manche<select id="dur"><option>60</option><option selected>120</option><option>180</option></select></label>
     <label>Manches<select id="nb"><option>3</option><option selected>5</option><option>8</option></select></label>
     <label>Points, réponse unique<select id="u"><option>20</option><option>15</option></select></label>
     <label>Points, réponse partagée<select id="s"><option>10</option><option>5</option></select></label>
     <div class="row"><button class="p" id="start">Lancer la partie</button></div></div></div>`;
     $('#ready').onclick=()=>set(R(`players/${uid}/ready`),!players[uid]?.ready).catch(fail);
-    $('#copy').onclick=()=>navigator.clipboard.writeText(location.href);
+    $('#copy').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'Petit Bac',text:'Rejoins ma salle '+code,url:location.href});else{await navigator.clipboard.writeText(location.href);toast('Lien copié')}}catch(e){if(e.name!=='AbortError')toast('Code de la salle : '+code)}};
     $('#start').onclick=()=>{
-      const cats=[...app.querySelectorAll('input:checked')].map(i=>i.value);
+      const cats=[...app.querySelectorAll('input:checked')].map(i=>i.value).concat($('#extra').value.split(',').map(x=>x.trim().slice(0,30)).filter(Boolean)).slice(0,14);
       if(!cats.length) return alert('Cochez au moins une catégorie.');
       nextRound({...meta,cats,duration:+$('#dur').value,rounds:+$('#nb').value,uniq:+$('#u').value,shared:+$('#s').value,round:0,used:''});
     };
@@ -108,11 +114,14 @@ function nextRound(cfg){
 function play(){
   if(built!=='play'){
     built='play';
-    app.innerHTML=`<div class="letter">${meta.letter}</div><progress id="time" max="${meta.duration}"></progress><div class="card" id="prog"></div>
+    app.innerHTML=`<div class="letter">${meta.letter}</div><div id="left" class="left"></div><progress id="time" max="${meta.duration}"></progress><div class="card" id="prog"></div>
     <div class="card grid">${meta.cats.map((c,i)=>`<label>${esc(c)}<input type="text" maxlength="40" data-i="${i}" autocomplete="off"></label>`).join('')}</div><button class="stop" id="stop">STOP</button>`;
     set(R(`players/${uid}/progress`),0);
     const path=`answers/${meta.round}/${uid}`, inputs=[...app.querySelectorAll('[data-i]')];
-    inputs.forEach(inp=>{
+    beep(880,.25);
+    inputs.forEach((inp,n)=>{
+      inp.enterKeyHint=n<inputs.length-1?'next':'done';
+      inp.onkeydown=e=>{if(e.key==='Enter')inputs[n+1]?inputs[n+1].focus():inp.blur()};
       get(R(`${path}/c${inp.dataset.i}`)).then(s=>inp.value=s.val()||'').catch(()=>{});
       inp.oninput=()=>{
         set(R(`${path}/c${inp.dataset.i}`),inp.value).catch(()=>{});
@@ -145,11 +154,17 @@ setInterval(()=>{
   if(meta.state==='play'){
     const left=Math.max(0,(meta.endsAt-now())/1000);
     if($('#time')) $('#time').value=left;
+    const sec=Math.ceil(left), el=$('#left');
+    if(el){el.textContent=sec+' s';el.classList.toggle('urgent',sec<=10)}
+    if(sec>0 && sec<=10 && sec!==lastTick){lastTick=sec;beep();navigator.vibrate?.(40)}
     if(isHost() && (left===0 || stopSeen && Date.now()-stopSeen>1200)) set(R('meta/state'),'review').catch(()=>{});
   }
   const online=Object.keys(players).filter(id=>players[id].online).sort();
   if(players[meta.host] && !players[meta.host].online && online[0]===uid) set(R('meta/host'),uid).catch(()=>{});
 },500);
+
+$('#quit').onclick=leave;
+$('#snd').onclick=e=>{sound=!sound;e.target.textContent=sound?'🔊':'🔇'};
 
 try{
   db=getDatabase(initializeApp(config));
