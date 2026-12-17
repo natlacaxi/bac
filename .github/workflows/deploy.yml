@@ -1,0 +1,46 @@
+name: Dézipper et déployer
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dézipper (écrase), afficher, supprimer le zip
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do
+            unzip -o "$z" -d .
+            echo "=== Extraits de $z à la racine ==="
+            unzip -Z1 "$z"
+            rm "$z"
+          done
+          echo "=== Racine du dépôt ==="
+          ls -la
+
+      - name: Enregistrer les fichiers
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Extraction du zip" && git push)
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - id: pages
+        uses: actions/deploy-pages@v4
+        
