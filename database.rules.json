@@ -73,6 +73,16 @@
       ".write": "root.child('rooms/'+$room+'/players/'+auth.uid).exists() && !data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms/'+$room+'/meta/chat').val() !== false",
       ".validate": "newData.hasChildren(['uid','name','text']) && newData.child('name').val().length <= 16 && newData.child('text').val().length <= 200"
      }
+    },
+    "rulings": {
+     ".write": "root.child('rooms/'+$room+'/meta/host').val() === auth.uid && !newData.exists()",
+     "$round": {
+      ".read": "root.child('rooms/'+$room+'/players/'+auth.uid).exists()",
+      "$key": {
+       ".write": "root.child('rooms/'+$room+'/meta/host').val() === auth.uid",
+       ".validate": "newData.val() === 'ok' || newData.val() === 'no'"
+      }
+     }
     }
    },
    ".read": "root.child('admins/'+auth.uid).val() === true"
@@ -80,6 +90,15 @@
   "admins": {
    "$uid": {
     ".read": "auth.uid === $uid"
+   }
+  },
+  "users": {
+   "$uid": {
+    ".read": "auth.uid === $uid",
+    "prefs": {
+     ".write": "auth.uid === $uid && auth.token.firebase.sign_in_provider !== 'anonymous'",
+     ".validate": "newData.hasChildren(['bg','accent'])"
+    }
    }
   }
  }
