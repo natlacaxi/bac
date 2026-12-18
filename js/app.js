@@ -21,15 +21,17 @@ const beep=(f=660,d=.12)=>{if(!sound)return;try{actx??=new AudioContext();actx.r
 const leave=async force=>{if(!force&&meta&&meta.state!=='end'&&!confirm('Quitter la partie en cours ?'))return;window.onbeforeunload=null;try{if(code)await set(R(`players/${uid}/online`),false)}catch{}location.href=location.pathname};
 const list=()=>Object.entries(players).sort((a,b)=>(b[1].score||0)-(a[1].score||0));
 
-let P={bg:store('bg')||'#020418',card:store('card')||'',accent:store('accent')||'#0a84ff',anim:store('anim')!=='0'},dip;
+let P={theme:store('theme')||(store('bg')&&store('bg')!=='#020418'?'custom':'dark'),bg:store('bg')||'#020418',card:store('card')||'',accent:store('accent')||'#0a84ff',anim:store('anim')!=='0'},dip;
 const lum=h=>{const n=parseInt(h.slice(1),16);return((n>>16)*299+((n>>8)&255)*587+(n&255)*114)/1000};
-const apply=()=>{const st=document.documentElement.style,lb=lum(P.bg)>140,lc=P.card?lum(P.card)>140:lb;
-  st.setProperty('--bg',P.bg);st.setProperty('--tx',lb?'#111':'#f5f5f7');st.setProperty('--ctx',lc?'#111':'#f5f5f7');st.setProperty('--card',P.card?P.card+'e6':lb?'#ffffffcc':'#ffffff14');
+const apply=()=>{const st=document.documentElement.style,dark=P.theme==='dark'||(P.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches),
+  cu=P.theme==='custom',bgc=cu?P.bg:dark?'#020418':'#f2f2f7',cc=cu?P.card:'',lb=lum(bgc)>140,lc=cc?lum(cc)>140:lb;
+  st.setProperty('--bg',bgc);st.setProperty('--tx',lb?'#111':'#f5f5f7');st.setProperty('--ctx',lc?'#111':'#f5f5f7');st.setProperty('--card',cc?cc+'e6':lb?'#ffffffcc':'#ffffff14');
   st.setProperty('--in',lc?'#00000014':'#ffffff1f');st.setProperty('--a',P.accent);st.colorScheme=lb?'light':'dark';
-  document.body.classList.toggle('noanim',!P.anim);document.querySelector('meta[name=theme-color]').content=P.bg};
+  document.body.classList.toggle('noanim',!P.anim);document.querySelector('meta[name=theme-color]').content=bgc};
 const setPref=(k,v)=>{P[k]=v;store(k,k==='anim'?(v?'1':'0'):v);apply();if(auth?.currentUser&&!auth.currentUser.isAnonymous&&store('ck')!=='ess')set(ref(db,`users/${uid}/prefs`),P).catch(()=>{})};
 const loadPrefs=async()=>{if(auth.currentUser.isAnonymous)return;try{const x=await get(ref(db,`users/${uid}/prefs`));if(x.exists()){Object.assign(P,x.val());apply()}}catch{}};
-apply();
+apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);
+const custom=(k,v)=>{P.theme='custom';store('theme','custom');setPref(k,v)};
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();dip=e;document.querySelectorAll('.inst').forEach(b=>b.hidden=false)});
 const standalone=matchMedia('(display-mode: standalone)').matches, ios=/iphone|ipad/i.test(navigator.userAgent);
 const install=async()=>{if(dip){dip.prompt();dip=null}else toast(ios?'Safari : Partager, puis « Sur l’écran d’accueil ».':'Menu du navigateur : « Installer l’application ».')};
@@ -37,20 +39,22 @@ const fullscreen=()=>document.fullscreenElement?document.exitFullscreen():docume
 const dlg=()=>$('#dlg');
 function doc(title,html,back){const d=dlg();d.innerHTML=`<h2>${title}</h2>${html}<div class="row"><button class="p" id="dback">${back?'Retour':'Fermer'}</button></div>`;$('#dback').onclick=()=>back?back():d.close();if(!d.open)d.showModal()}
 function settings(){
-  doc('Réglages',`<label class="line">Fond<input type="color" id="pbg" value="${P.bg}"></label>
+  doc('Réglages',`<p class="mut">Thème</p><div class="row seg" id="ptheme">${[['auto','🌗 Auto'],['light','☀️ Clair'],['dark','🌙 Sombre']].map(([t,l])=>`<button data-t="${t}" class="${P.theme===t?'p':''}">${l}</button>`).join('')}</div>
+  <label class="line">Fond<input type="color" id="pbg" value="${P.bg}"></label>
   <label class="line">Cartes<input type="color" id="pcard" value="${P.card||'#1c1c2e'}"></label>
   <label class="line">Accent<input type="color" id="pacc" value="${P.accent}"></label>
   <label class="line">Animations<input type="checkbox" id="panim" ${P.anim?'checked':''}></label>
   <label class="line">Cookies<select id="pck"><option value="all">Préférences enregistrées</option><option value="ess">Essentiels seulement</option></select></label>
   <div class="row"><button id="psnd">${sound?'🔊 Son activé':'🔇 Son coupé'}</button><button id="preset">Couleurs par défaut</button><button id="pfs">Plein écran</button><button class="inst" id="pinst" ${dip||standalone?'':'hidden'}>Installer</button><button id="pdel">Effacer mes données locales</button></div>
-  <p class="mut">${auth.currentUser.isAnonymous?'Créez un compte pour retrouver vos couleurs sur tous vos appareils.':'Vos couleurs sont enregistrées sur votre compte.'}</p>
+  <p class="mut">${auth.currentUser.isAnonymous?'Créez un compte pour retrouver votre thème et vos couleurs sur tous vos appareils.':'Votre thème et vos couleurs sont enregistrés sur votre compte.'}</p>
   <div class="row"><button id="pc">Confidentialité</button><button id="pm">Mentions légales</button><button id="pg">Conditions</button></div><p class="mut">${CREDITS}</p>`);
   $('#pck').value=store('ck')==='ess'?'ess':'all';
-  $('#pbg').oninput=e=>setPref('bg',e.target.value);$('#pcard').oninput=e=>setPref('card',e.target.value);$('#pacc').oninput=e=>setPref('accent',e.target.value);
+  document.querySelectorAll('#ptheme [data-t]').forEach(b=>b.onclick=()=>{setPref('theme',b.dataset.t);settings()});
+  $('#pbg').oninput=e=>custom('bg',e.target.value);$('#pcard').oninput=e=>custom('card',e.target.value);$('#pacc').oninput=e=>setPref('accent',e.target.value);
   $('#panim').onchange=e=>setPref('anim',e.target.checked);
-  $('#pck').onchange=e=>{localStorage.setItem('ck',e.target.value);if(e.target.value==='ess')['bg','card','accent','anim','name'].forEach(k=>localStorage.removeItem(k))};
+  $('#pck').onchange=e=>{localStorage.setItem('ck',e.target.value);if(e.target.value==='ess')['theme','bg','card','accent','anim','name'].forEach(k=>localStorage.removeItem(k))};
   $('#psnd').onclick=e=>{sound=!sound;e.target.textContent=sound?'🔊 Son activé':'🔇 Son coupé'};
-  $('#preset').onclick=()=>{setPref('card','');setPref('accent','#0a84ff');setPref('bg','#020418');settings()};
+  $('#preset').onclick=()=>{setPref('card','');setPref('accent','#0a84ff');setPref('bg','#020418');setPref('theme','dark');settings()};
   $('#pfs').onclick=fullscreen;$('#pinst').onclick=install;
   $('#pdel').onclick=()=>{if(confirm('Effacer les préférences de cet appareil ?')){localStorage.clear();location.reload()}};
   $('#pc').onclick=()=>doc('Confidentialité',CONF+COOKIES,settings);$('#pm').onclick=()=>doc('Mentions légales',MENTIONS,settings);$('#pg').onclick=()=>doc('Conditions d’utilisation',CGU,settings);
@@ -72,7 +76,7 @@ function home(){
   $('#create').onclick=()=>enter(true).catch(fail);
   $('#join').onclick=()=>enter(false).catch(fail);
   $('#adm').onclick=()=>admin();
-  const account=async fn=>{try{await fn(auth,$('#mail').value.trim(),$('#pw').value);const n=$('#name').value.trim();if(n)await updateProfile(auth.currentUser,{displayName:n});uid=auth.currentUser.uid;if(fn===createUserWithEmailAndPassword)setPref('bg',P.bg);else await loadPrefs();home()}catch(e){toast('Compte : '+e.code)}};
+  const account=async fn=>{try{await fn(auth,$('#mail').value.trim(),$('#pw').value);const n=$('#name').value.trim();if(n)await updateProfile(auth.currentUser,{displayName:n});uid=auth.currentUser.uid;if(fn===createUserWithEmailAndPassword)setPref('theme',P.theme);else await loadPrefs();home()}catch(e){toast('Compte : '+e.code)}};
   if(guest){$('#forgot').onclick=()=>sendPasswordResetEmail(auth,$('#mail').value.trim()).then(()=>toast('E-mail de réinitialisation envoyé'),e=>toast('Compte : '+e.code));$('#login').onclick=()=>account(signInWithEmailAndPassword);$('#signup').onclick=()=>account(createUserWithEmailAndPassword)}
   else $('#logout').onclick=async()=>{await signOut(auth);uid=(await signInAnonymously(auth)).user.uid;home()};
 }

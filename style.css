@@ -31,3 +31,4 @@ dialog{background:var(--bg);color:var(--tx);border:1px solid #8884;border-radius
 dialog::backdrop{background:#0009;backdrop-filter:blur(6px)}dialog .line input[type=color]{width:60px;padding:2px}
 .line.big{font-size:20px}.ans{border-top:1px solid #8883;padding:6px 0}.flag{font-size:14px;opacity:.9}.flag button{min-height:36px;padding:6px 10px}
 body.noanim *,body.noanim *::before{animation:none!important;transition:none!important}
+.seg button{flex:1}
