@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,signInAnonymously,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,updateProfile} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getDatabase,ref,get,set,update,onValue,onDisconnect} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import {getDatabase,ref,get,set,update,onValue,onDisconnect,goOnline} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 import config from './config.js';
 import {score} from './scoring.js';
 import {REGLES,COOKIES} from './regles.js';
@@ -33,7 +33,7 @@ function home(){
   app.innerHTML=`<div class="card hero"><img src="icons/192.png" alt="Logo" width="96" height="96"><h1>Petit Bac</h1>
   <input id="name" type="text" maxlength="16" placeholder="Pseudonyme" value="${esc(store('name')||u.displayName)}">
   <div class="row"><select id="av">${AV.map(a=>`<option>${a}</option>`).join('')}</select></div>
-  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Code de salle" value="${esc(location.hash.slice(1))}"></div>
+  <div class="row"><input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="Code de salle (6 chiffres)" value="${esc(location.hash.slice(1))}"></div>
   <div class="row"><button class="p" id="join">Rejoindre une salle</button><button class="p" id="create">Créer une salle</button></div></div>
   <div class="card"><h2>Mon compte</h2>${guest?`<input id="mail" type="email" placeholder="E-mail" autocomplete="email"><div class="row"><input id="pw" type="password" placeholder="Mot de passe (6 caractères min.)"></div>
   <div class="row"><button id="login">Connexion</button><button id="signup">Créer un compte</button></div>`:`<p>Connecté : ${esc(u.email)}</p><button id="logout">Se déconnecter</button>`}</div>
@@ -60,15 +60,13 @@ async function enter(create){
   if(!name) throw Error('choisissez un pseudonyme.');
   store('name',name);
   if(create){
-    const abc='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    do{code=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>abc[n%abc.length]).join('')}while((await get(R('meta'))).exists());
+    do{code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000)}while((await get(R('meta'))).exists());
     await set(R('meta'),{host:uid,state:'lobby',round:0,chat:true,created:now()});
   }else{
-    code=$('#code').value.trim().toUpperCase();
-    if(!/^[A-Z0-9]{6}$/.test(code)) throw Error('le code contient 6 caractères.');
+    code=$('#code').value.trim();
+    if(!/^\d{6}$/.test(code)) throw Error('le code contient 6 chiffres.');
     const m=(await get(R('meta'))).val();
     if(!m) throw Error('salle introuvable.');
-    if(m.state!=='lobby' && !(await get(R('players/'+uid))).exists()) throw Error('la partie a déjà commencé.');
   }
   const old=(await get(R('players/'+uid))).val();
   await update(R('players/'+uid),{name,avatar,online:true,...(old?{}:{ready:false,progress:0})});
@@ -77,9 +75,10 @@ async function enter(create){
   onValue(R('chat'),s=>{const l=$('#msgs');l.innerHTML=Object.values(s.val()||{}).slice(-50).map(m=>`<p><b>${esc(m.name)}</b> ${esc(m.text)}</p>`).join('');l.scrollTop=l.scrollHeight},()=>{});
   $('#send').onclick=()=>{const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';set(R(`chat/${now()}_${uid.slice(0,6)}`),{uid,name,text:t}).catch(fail)};
   $('#msg').onkeydown=e=>{if(e.key==='Enter')$('#send').click()};
-  onValue(R('players'),s=>{players=s.val()||{};render()});
-  onValue(R('meta'),s=>{meta=s.val();sync()});
-  onValue(ref(db,'.info/connected'),s=>{if(s.val()){onDisconnect(R(`players/${uid}/online`)).set(false);set(R(`players/${uid}/online`),true)}});
+  const ferr=e=>toast('Synchro impossible : '+e.code+' (règles Firebase publiées ?)');
+  onValue(R('players'),s=>{players=s.val()||{};render()},ferr);
+  onValue(R('meta'),s=>{meta=s.val();if(!meta){toast('Salle supprimée.');return setTimeout(leave,1200)}sync()},ferr);
+  onValue(ref(db,'.info/connected'),s=>{$('#net').hidden=!!s.val();if(s.val()){onDisconnect(R(`players/${uid}/online`)).set(false);set(R(`players/${uid}/online`),true)}});
 }
 function sync(){
   if(!meta) return;
@@ -125,14 +124,14 @@ function lobby(){
     $('#chaton').onchange=e=>set(R('meta/chat'),e.target.checked).catch(fail);
     $('#start').onclick=()=>{
       const cats=[...app.querySelectorAll('#opts input[value]:checked')].map(i=>i.value).concat($('#extra').value.split(',').map(x=>x.trim().slice(0,30)).filter(Boolean)).slice(0,14);
-      if(!cats.length) return alert('Cochez au moins une catégorie.');
+      if(!cats.length) return toast('Cochez au moins une catégorie.');
       nextRound({...meta,cats,duration:+$('#dur').value,rounds:+$('#nb').value,uniq:2,shared:1,letters:$('#letters').value.toUpperCase().replace(/[^A-Z]/g,'')||'ABCDEFGHIJLMNOPRSTV',round:0,used:''});
     };
   }
   const on=Object.values(players).filter(p=>p.online);
   $('#who').innerHTML=Object.entries(players).map(([id,p])=>`<div class="line"><span>${esc(p.avatar)} ${esc(p.name)}${id===meta.host?' (hôte)':''}</span><span>${!p.online?'Déconnecté':p.ready?'Prêt':'Pas prêt'}</span></div>`).join('');
   $('#opts').hidden=!isHost();
-  $('#start').disabled=on.length<2||on.some(p=>!p.ready);
+  $('#start').textContent=on.length<2?'Lancer seul (les autres rejoindront en cours)':'Lancer la partie';
 }
 function nextRound(cfg){
   let free=[...cfg.letters].filter(l=>!(cfg.used||'').includes(l));
@@ -197,6 +196,7 @@ setInterval(()=>{
 },500);
 
 $('#quit').onclick=leave;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&code){goOnline(db);set(R(`players/${uid}/online`),true).catch(()=>{})}});
 $('#snd').onclick=e=>{sound=!sound;e.target.textContent=sound?'🔊':'🔇'};
 
 try{

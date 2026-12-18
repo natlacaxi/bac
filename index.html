@@ -3,5 +3,5 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Petit Bac</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icons/32.png"><link rel="apple-touch-icon" href="icons/180.png"><meta name="theme-color" content="#020418"><link rel="stylesheet" href="style.css"></head>
 <body><header><b>Petit Bac</b><span id="net">Hors ligne</span><button id="snd" aria-label="Son">🔊</button><button id="quit">Accueil</button><input type="color" id="bg" aria-label="Couleur du fond"><input type="color" id="accent" value="#0a84ff" aria-label="Couleur d’accent"></header>
-<main id="app">Connexion…</main><aside id="chat" class="card" hidden><h3>Chat</h3><div id="msgs"></div><div class="row"><input id="msg" type="text" maxlength="200" placeholder="Message"><button id="send">Envoyer</button></div></aside>
+<main id="app">Connexion…</main><div id="net" class="toast" hidden>Connexion perdue… reconnexion en cours</div><aside id="chat" class="card" hidden><h3>Chat</h3><div id="msgs"></div><div class="row"><input id="msg" type="text" maxlength="200" placeholder="Message"><button id="send">Envoyer</button></div></aside>
 <div id="ck" class="toast" hidden>Ce site garde vos préférences et votre session sur cet appareil. <button id="ckok">OK</button></div><script type="module" src="js/app.js"></script></body></html>
