@@ -15,6 +15,7 @@ const R=p=>ref(db,`rooms/${code}/${p}`), room=()=>ref(db,'rooms/'+code);
 const now=()=>Date.now()+offset, isHost=()=>meta?.host===uid;
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(k!=='ck'&&localStorage.getItem('ck')==='ess')return;localStorage.setItem(k,v)}catch{return null}};
 const toast=m=>{const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3000)};
+const AUTHERR={'auth/invalid-credential':'E-mail ou mot de passe incorrect. Pas encore de compte ? Cliquez sur « Créer un compte ».','auth/invalid-email':'Adresse e-mail invalide.','auth/email-already-in-use':'Cet e-mail a déjà un compte : cliquez sur « Connexion ».','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/missing-password':'Entrez un mot de passe.','auth/too-many-requests':'Trop d’essais, réessayez dans quelques minutes.','auth/operation-not-allowed':'Connexion par e-mail non activée dans Firebase (Authentication).','auth/network-request-failed':'Pas de connexion internet.'};
 const fail=e=>toast('Action impossible : '+e.message);
 let actx,sound=true,lastTick=0;
 const beep=(f=660,d=.12)=>{if(!sound)return;try{actx??=new AudioContext();actx.resume();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch{}};
@@ -76,8 +77,8 @@ function home(){
   $('#create').onclick=()=>enter(true).catch(fail);
   $('#join').onclick=()=>enter(false).catch(fail);
   $('#adm').onclick=()=>admin();
-  const account=async fn=>{try{await fn(auth,$('#mail').value.trim(),$('#pw').value);const n=$('#name').value.trim();if(n)await updateProfile(auth.currentUser,{displayName:n});uid=auth.currentUser.uid;if(fn===createUserWithEmailAndPassword)setPref('theme',P.theme);else await loadPrefs();home()}catch(e){toast('Compte : '+e.code)}};
-  if(guest){$('#forgot').onclick=()=>sendPasswordResetEmail(auth,$('#mail').value.trim()).then(()=>toast('E-mail de réinitialisation envoyé'),e=>toast('Compte : '+e.code));$('#login').onclick=()=>account(signInWithEmailAndPassword);$('#signup').onclick=()=>account(createUserWithEmailAndPassword)}
+  const account=async fn=>{try{await fn(auth,$('#mail').value.trim(),$('#pw').value);const n=$('#name').value.trim();if(n)await updateProfile(auth.currentUser,{displayName:n});uid=auth.currentUser.uid;if(fn===createUserWithEmailAndPassword)setPref('theme',P.theme);else await loadPrefs();home()}catch(e){toast(AUTHERR[e.code]||'Compte : '+e.code)}};
+  if(guest){$('#forgot').onclick=()=>sendPasswordResetEmail(auth,$('#mail').value.trim()).then(()=>toast('E-mail de réinitialisation envoyé'),e=>toast(AUTHERR[e.code]||'Compte : '+e.code));$('#login').onclick=()=>account(signInWithEmailAndPassword);$('#signup').onclick=()=>account(createUserWithEmailAndPassword)}
   else $('#logout').onclick=async()=>{await signOut(auth);uid=(await signInAnonymously(auth)).user.uid;home()};
 }
 async function admin(){
